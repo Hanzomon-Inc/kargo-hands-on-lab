@@ -1,0 +1,17 @@
+# Problem 3: Argo CD says no. orders-staging names shop:staging, not this Stage.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: trouble-not-authorized
+  namespace: shop
+spec:
+  requestedFreight:
+    - origin: { kind: Warehouse, name: orders }
+      sources: { direct: true }
+  promotionTemplate:
+    spec:
+      steps:
+        - uses: argocd-update
+          config:
+            apps:
+              - name: orders-staging

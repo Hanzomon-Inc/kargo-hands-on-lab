@@ -1,0 +1,43 @@
+# The release steps, written once. Every Stage below runs them with its own service name.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: release
+  namespace: shop
+spec:
+  vars:
+    - name: service # no default, so each Stage must set it
+    - name: environment
+    - name: repo
+      value: http://gitea.git.svc.cluster.local:3000/lab/gitops.git
+    - name: registry
+      value: registry.local:5000
+  steps:
+    - uses: git-clone
+      config:
+        repoURL: ${{ vars.repo }}
+        checkout:
+          - branch: main
+            path: ./src
+    - uses: kustomize-set-image
+      as: update
+      config:
+        path: ./src/${{ vars.service }}/overlays/${{ vars.environment }}
+        images:
+          - image: ${{ vars.registry }}/${{ vars.service }}
+            tag: ${{ imageFrom(vars.registry + "/" + vars.service).Tag }}
+    - uses: git-commit
+      as: commit
+      config:
+        path: ./src
+        message: '${{ vars.environment }}: ${{ vars.service }} ${{ imageFrom(vars.registry + "/" + vars.service).Tag }}'
+    - uses: git-push
+      config:
+        path: ./src
+    - uses: argocd-update
+      config:
+        apps:
+          - name: ${{ vars.service }}-${{ vars.environment }}
+            sources:
+              - repoURL: ${{ vars.repo }}
+                desiredRevision: ${{ task.outputs.commit.commit }}

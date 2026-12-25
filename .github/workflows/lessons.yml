@@ -1,0 +1,21 @@
+name: Play through the lessons
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  lessons:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck -S warning lab tests/lessons.sh
+      - name: Install kind
+        run: |
+          curl -fsSLo kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          curl -fsSL https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64.sha256sum | awk '{print $1 "  kind"}' | sha256sum -c
+          sudo install kind /usr/local/bin/kind
+      - run: ./lab up
+      - run: tests/lessons.sh

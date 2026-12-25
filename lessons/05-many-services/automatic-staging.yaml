@@ -1,0 +1,11 @@
+# Every Stage whose name ends in "staging" accepts new versions by itself.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: shop
+  namespace: shop
+spec:
+  promotionPolicies:
+    - stageSelector:
+        name: "glob:*staging"
+      autoPromotionEnabled: true

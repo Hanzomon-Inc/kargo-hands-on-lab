@@ -1,0 +1,110 @@
+# Everything the new catalog service needs. Copy this file for the next service.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: catalog
+  namespace: shop
+spec:
+  interval: 15s
+  subscriptions:
+    - image:
+        repoURL: registry.local:5000/catalog
+        constraint: ^1.0.0
+        insecureSkipTLSVerify: true # only for the self-signed certificate in this lab
+        discoveryLimit: 10
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: catalog-staging
+  namespace: shop
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: catalog
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      steps:
+        - task:
+            name: release
+          vars:
+            - name: service
+              value: catalog
+            - name: environment
+              value: staging
+  verification:
+    analysisTemplates:
+      - name: smoke-test
+    args:
+      - name: service
+        value: catalog
+      - name: environment
+        value: staging
+      - name: version
+        value: ${{ imageFrom("registry.local:5000/catalog").Tag }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: catalog-staging
+  namespace: argocd
+  annotations:
+    kargo.akuity.io/authorized-stage: shop:catalog-staging
+spec:
+  project: default
+  source:
+    repoURL: http://gitea.git.svc.cluster.local:3000/lab/gitops.git
+    targetRevision: main
+    path: catalog/overlays/staging
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-staging
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: catalog-production
+  namespace: shop
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: catalog
+      sources:
+        stages: [catalog-staging]
+  promotionTemplate:
+    spec:
+      steps:
+        - task:
+            name: release
+          vars:
+            - name: service
+              value: catalog
+            - name: environment
+              value: production
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: catalog-production
+  namespace: argocd
+  annotations:
+    kargo.akuity.io/authorized-stage: shop:catalog-production
+spec:
+  project: default
+  source:
+    repoURL: http://gitea.git.svc.cluster.local:3000/lab/gitops.git
+    targetRevision: main
+    path: catalog/overlays/production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-production
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

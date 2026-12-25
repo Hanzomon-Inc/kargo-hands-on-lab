@@ -1,0 +1,98 @@
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: staging
+  namespace: shop
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: orders
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      vars:
+        - name: repo
+          value: http://gitea.git.svc.cluster.local:3000/lab/gitops.git
+        - name: image
+          value: registry.local:5000/orders
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.repo }}
+            checkout:
+              - branch: main
+                path: ./src
+        - uses: kustomize-set-image
+          as: update
+          config:
+            path: ./src/orders/overlays/${{ ctx.stage }}
+            images:
+              - image: ${{ vars.image }}
+                tag: ${{ imageFrom(vars.image).Tag }}
+        - uses: git-commit
+          as: commit
+          config:
+            path: ./src
+            message: "${{ ctx.stage }}: orders ${{ imageFrom(vars.image).Tag }}"
+        - uses: git-push
+          config:
+            path: ./src
+        - uses: argocd-update
+          config:
+            apps:
+              - name: orders-${{ ctx.stage }}
+                sources:
+                  - repoURL: ${{ vars.repo }}
+                    desiredRevision: ${{ outputs.commit.commit }}
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: production
+  namespace: shop
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: orders
+      sources:
+        stages: [staging]
+  promotionTemplate:
+    spec:
+      vars:
+        - name: repo
+          value: http://gitea.git.svc.cluster.local:3000/lab/gitops.git
+        - name: image
+          value: registry.local:5000/orders
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.repo }}
+            checkout:
+              - branch: main
+                path: ./src
+        - uses: kustomize-set-image
+          as: update
+          config:
+            path: ./src/orders/overlays/${{ ctx.stage }}
+            images:
+              - image: ${{ vars.image }}
+                tag: ${{ imageFrom(vars.image).Tag }}
+        - uses: git-commit
+          as: commit
+          config:
+            path: ./src
+            message: "${{ ctx.stage }}: orders ${{ imageFrom(vars.image).Tag }}"
+        - uses: git-push
+          config:
+            path: ./src
+        - uses: argocd-update
+          config:
+            apps:
+              - name: orders-${{ ctx.stage }}
+                sources:
+                  - repoURL: ${{ vars.repo }}
+                    desiredRevision: ${{ outputs.commit.commit }}

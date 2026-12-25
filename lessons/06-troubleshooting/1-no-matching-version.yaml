@@ -1,0 +1,13 @@
+# Problem 1: no Freight appears, because the version rule matches nothing.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: trouble-no-match
+  namespace: shop
+spec:
+  interval: 15s
+  subscriptions:
+    - image:
+        repoURL: registry.local:5000/orders
+        constraint: ^9.0.0 # nothing published matches
+        insecureSkipTLSVerify: true

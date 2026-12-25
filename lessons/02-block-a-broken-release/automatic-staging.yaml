@@ -1,0 +1,11 @@
+# New versions go to staging by themselves. Production is not listed, so it waits for a person.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: shop
+  namespace: shop
+spec:
+  promotionPolicies:
+    - stageSelector:
+        name: staging
+      autoPromotionEnabled: true

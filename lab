@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# Kargo hands-on lab. Run ./lab help
+set -euo pipefail
+cd "$(dirname "$0")"
+
+KARGO_VERSION=1.12.10
+ARGOCD_CHART=10.20.14
+ROLLOUTS_CHART=2.44.2
+CERT_MANAGER_VERSION=v1.22.0
+CLUSTER=kargo-lab
+REGISTRY=registry.local
+GIT_URL=http://localhost:31082
+
+# The lab has its own kubeconfig, so it never touches your other clusters.
+export KUBECONFIG="$PWD/.lab/kubeconfig"
+export XDG_CONFIG_HOME="$PWD/.lab"
+export PATH="$PWD/.lab/bin:$PATH"
+mkdir -p .lab/bin
+
+say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+need() { command -v "$1" >/dev/null || { echo "Please install $1: $2" >&2; exit 1; }; }
+
+tools() {
+  need docker https://docs.docker.com/get-started/get-docker/
+  need kind https://kind.sigs.k8s.io/docs/user/quick-start/#installation
+  need kubectl https://kubernetes.io/docs/tasks/tools/
+  need helm https://helm.sh/docs/intro/install/
+  need openssl https://openssl-library.org/
+  need git https://git-scm.com/downloads
+  docker info >/dev/null 2>&1 || { echo "Docker is not running." >&2; exit 1; }
+  if ! [ -x .lab/bin/kargo ]; then
+    say "Downloading the Kargo command line tool $KARGO_VERSION"
+    local os arch
+    os=$(uname -s | tr '[:upper:]' '[:lower:]')
+    arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+    curl -fsSL -o .lab/bin/kargo.part \
+      "https://github.com/akuity/kargo/releases/download/v$KARGO_VERSION/kargo-$os-$arch"
+    chmod +x .lab/bin/kargo.part && mv .lab/bin/kargo.part .lab/bin/kargo
+  fi
+}
+
+publish() { # version [--broken] [--app name]
+  local version=${1:?Usage: ./lab publish 1.1.0 [--broken] [--app orders]} broken=no app=orders
+  shift
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --broken) broken=yes ;;
+      --app) app=${2:?--app needs a name}; shift ;;
+      *) echo "Unknown option $1" >&2; exit 1 ;;
+    esac
+    shift
+  done
+  docker build -q --build-arg APP="$app" --build-arg VERSION="$version" --build-arg BROKEN="$broken" \
+    -t "localhost:5001/$app:$version" app >/dev/null
+  docker push -q "localhost:5001/$app:$version" >/dev/null
+  echo "Published $app $version$([ $broken = yes ] && echo ' (broken on purpose)')"
+}
+
+up() {
+  tools
+  if ! docker inspect $REGISTRY >/dev/null 2>&1; then
+    say "Starting the image registry"
+    # Kargo talks to registries over HTTPS only, so this one gets its own certificate.
+    mkdir -p .lab/certs
+    openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=$REGISTRY" \
+      -addext "subjectAltName=DNS:$REGISTRY,DNS:localhost" \
+      -keyout .lab/certs/tls.key -out .lab/certs/tls.crt 2>/dev/null
+    chmod 644 .lab/certs/tls.key
+    docker create --restart=unless-stopped --name $REGISTRY -p 127.0.0.1:5001:5000 \
+      -e REGISTRY_HTTP_TLS_CERTIFICATE=/certs/tls.crt -e REGISTRY_HTTP_TLS_KEY=/certs/tls.key \
+      registry:3 >/dev/null
+    docker cp -q .lab/certs $REGISTRY:/certs
+    docker start $REGISTRY >/dev/null
+  fi
+  if ! kind get clusters 2>/dev/null | grep -qx $CLUSTER; then
+    say "Creating the cluster"
+    kind create cluster --config platform/kind.yaml --wait 2m
+  fi
+  docker network connect kind $REGISTRY 2>/dev/null || true
+  local node
+  for node in $(kind get nodes --name $CLUSTER); do
+    docker exec "$node" mkdir -p "/etc/containerd/certs.d/$REGISTRY:5000"
+    printf '[host."https://%s:5000"]\n  skip_verify = true\n' "$REGISTRY" |
+      docker exec -i "$node" cp /dev/stdin "/etc/containerd/certs.d/$REGISTRY:5000/hosts.toml"
+  done
+
+  say "Publishing version 1.0.0 of the example shop"
+  local app
+  for app in orders catalog; do
+    curl -fsk -o /dev/null "https://localhost:5001/v2/$app/manifests/1.0.0" \
+      -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' ||
+      publish 1.0.0 --app $app
+  done
+
+  say "Installing cert-manager, Argo CD, Argo Rollouts and the Git server"
+  local hash
+  hash=$(kargo hash-password --password admin)
+  helm upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager \
+    --version $CERT_MANAGER_VERSION -n cert-manager --create-namespace \
+    --set crds.enabled=true --wait >/dev/null
+  # Argo Rollouts is here for its AnalysisTemplate and AnalysisRun, which Kargo uses for tests.
+  helm upgrade --install argo-rollouts argo-rollouts --repo https://argoproj.github.io/argo-helm \
+    --version $ROLLOUTS_CHART -n argo-rollouts --create-namespace \
+    --set controller.replicas=1 >/dev/null
+  helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm \
+    --version $ARGOCD_CHART -n argocd --create-namespace \
+    -f platform/argocd-values.yaml --set-string configs.secret.argocdServerAdminPassword="$hash" >/dev/null
+  kubectl apply -f platform/gitea.yaml >/dev/null
+  kubectl -n argocd wait deploy --all --for=condition=Available --timeout=5m >/dev/null
+  kubectl -n git rollout status deploy/gitea --timeout=5m >/dev/null
+
+  say "Installing Kargo $KARGO_VERSION"
+  [ -s .lab/signing-key ] || openssl rand -hex 24 >.lab/signing-key
+  helm upgrade --install kargo oci://ghcr.io/akuity/kargo-charts/kargo \
+    --version $KARGO_VERSION -n kargo --create-namespace \
+    -f platform/kargo-values.yaml \
+    --set-string api.adminAccount.passwordHash="$hash" \
+    --set-string api.adminAccount.tokenSigningKey="$(cat .lab/signing-key)" \
+    --wait --timeout 5m >/dev/null
+
+  say "Filling the Git server"
+  if ! curl -fsS "$GIT_URL/api/v1/repos/lab/gitops" >/dev/null 2>&1; then
+    kubectl -n git exec deploy/gitea -- gitea admin user create \
+      --username lab --password lab-password --email lab@example.com --admin \
+      --must-change-password=false >/dev/null 2>&1 || true
+    curl -fsS -u lab:lab-password -H 'Content-Type: application/json' \
+      -d '{"name":"gitops","default_branch":"main"}' "$GIT_URL/api/v1/user/repos" >/dev/null
+    seed
+  fi
+  login
+  info
+}
+
+seed() {
+  rm -rf .lab/seed && cp -R gitops .lab/seed
+  git -C .lab/seed init -q -b main
+  git -C .lab/seed add .
+  git -C .lab/seed -c user.name=lab -c user.email=lab@example.com commit -qm "Start of the lab"
+  git -C .lab/seed push -qf "http://lab:lab-password@localhost:31082/lab/gitops.git" main
+  rm -rf .lab/seed
+}
+
+login() { kargo login http://localhost:31081 --admin --password admin >/dev/null; }
+
+# A password is enough to push, but opening a pull request needs an access token.
+git_token() {
+  local token
+  token=$(kubectl -n git exec deploy/gitea -- gitea admin user generate-access-token \
+    --username lab --token-name "kargo-$(date +%s)" --scopes write:repository,read:user --raw)
+  kubectl -n shop patch secret gitops -p "{\"stringData\":{\"password\":\"$token\"}}" >/dev/null
+  echo "Kargo now uses an access token for the Git server"
+}
+
+lesson() {
+  local n=${1:?Usage: ./lab lesson 1} dir
+  dir=$(echo lessons/0"$n"-*)
+  [ -d "$dir" ] || { echo "No lesson $n. Choose one of:" >&2; ls lessons >&2; exit 1; }
+  # The Project comes first, because Kargo creates its namespace.
+  if [ -f "$dir/project.yaml" ]; then
+    kubectl apply -f "$dir/project.yaml"
+    until kubectl get ns shop >/dev/null 2>&1; do sleep 1; done
+    kubectl wait project/shop --for=condition=Ready --timeout=1m >/dev/null
+  fi
+  if [ "$n" = 3 ]; then git_token; fi
+  if ls "$dir"/*.yaml >/dev/null 2>&1; then
+    kubectl apply -f "$dir"
+  else
+    echo "Lesson $n adds no files. Follow the commands in $dir/README.md"
+  fi
+}
+
+info() {
+  cat <<TEXT
+
+Ready. These passwords are for this lab only.
+  Kargo       http://localhost:31081   password: admin
+  Argo CD     http://localhost:31080   admin / admin
+  Git server  http://localhost:31082   lab / lab-password
+
+Next:  ./lab lesson 1
+In this terminal, so kubectl and kargo use the lab:
+  source ./env.sh
+TEXT
+}
+
+# Finds the Freight for a version, then runs the kargo command shown on screen.
+move() { # promote|approve stage version [service]
+  local verb=$1 stage=${2:-} version=${3:-} service=${4:-orders} name
+  [ -n "$version" ] || { echo "Usage: ./lab $verb staging 1.1.0" >&2; exit 1; }
+  name=$(kubectl -n shop get freight --sort-by=.metadata.creationTimestamp \
+    -o jsonpath='{range .items[*]}{.origin.name}{" "}{.images[0].tag}{" "}{.metadata.name}{"\n"}{end}' |
+    awk -v s="$service" -v v="$version" '$1 == s && $2 == v { n = $3 } END { print n }')
+  [ -n "$name" ] || { echo "Kargo has not found $service $version yet. Try again in a few seconds." >&2; exit 1; }
+  echo "kargo $verb --project shop --stage $stage --freight $name"
+  kargo "$verb" --project shop --stage "$stage" --freight "$name"
+}
+
+status() {
+  kubectl -n shop get stages
+  local s app version
+  echo
+  for app in orders catalog; do
+    for s in staging production; do
+      version=$(kubectl get --raw "/api/v1/namespaces/shop-$s/services/$app:80/proxy/version" 2>/dev/null) || continue
+      printf '%-11s %-8s %s\n' "$s" "$app" "$version"
+    done
+  done
+}
+
+down() {
+  kind delete cluster --name $CLUSTER
+  docker rm -f $REGISTRY >/dev/null 2>&1 || true
+  rm -rf .lab
+  echo "The lab is gone."
+}
+
+main() {
+case ${1:-help} in
+  up | info | status | down | login) "$1" ;;
+  lesson | publish) "$@" ;;
+  promote | approve) move "$@" ;;
+  *)
+    cat <<'TEXT'
+./lab up                          create everything (about 5 minutes the first time)
+./lab lesson 1                    apply the files for a lesson
+./lab publish 1.1.0               build and push a new version of the example shop
+./lab publish 1.2.0 --broken      the same, with a bug that health checks miss
+./lab promote staging 1.1.0       move a version into a Stage
+./lab approve production 1.1.0    let a version skip the usual checks for a Stage
+./lab status                      what runs where
+./lab info                        addresses and passwords
+./lab down                        delete everything
+TEXT
+    ;;
+esac
+}
+main "$@"
+exit

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 440" font-family="system-ui,-apple-system,Segoe UI,sans-serif" text-anchor="middle" role="img" aria-label="You publish an image to the registry. Kargo finds it, runs the promotion, commits the tag to Git and asks Argo CD to deploy it to staging or production.">
+  <defs><marker id="a" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 9 4.5 0 9z" fill="#0b63ce"/></marker></defs>
+  <rect width="980" height="440" rx="16" fill="#f3f7fc"/>
+  <rect x="440" y="28" width="516" height="384" rx="14" fill="#fff" stroke="#9db7d8" stroke-width="2" stroke-dasharray="7 5"/>
+  <text x="698" y="56" font-size="15" font-weight="600" fill="#51678a">kind cluster</text>
+  <g fill="none" stroke="#0b63ce" stroke-width="2.4" marker-end="url(#a)">
+    <path d="M118 176V136"/><path d="M212 104H268"/><path d="M460 116H400"/>
+    <path d="M558 184V244"/><path d="M656 140H736"/><path d="M738 282H660"/>
+    <path d="M778 306V338"/><path d="M892 306V338"/>
+  </g>
+  <g font-size="17" font-weight="650">
+    <rect x="24" y="180" width="188" height="66" rx="10" fill="#0b2347"/><text x="118" y="206" fill="#fff">You</text>
+    <rect x="24" y="72" width="188" height="62" rx="10" fill="#e4f0fd" stroke="#0b63ce" stroke-width="2"/><text x="118" y="98" fill="#0b2347">./lab publish</text>
+    <rect x="270" y="72" width="126" height="62" rx="10" fill="#e4f0fd" stroke="#0b63ce" stroke-width="2"/><text x="333" y="98" fill="#0b2347">Registry</text>
+    <rect x="460" y="96" width="196" height="88" rx="10" fill="#0b63ce"/><text x="558" y="130" fill="#fff">Kargo</text>
+    <rect x="738" y="96" width="196" height="210" rx="10" fill="#fdeee6" stroke="#d9572b" stroke-width="2"/><text x="836" y="130" fill="#7a2a0d">Argo CD</text>
+    <rect x="460" y="246" width="196" height="72" rx="10" fill="#e8f5ec" stroke="#2e8b57" stroke-width="2"/><text x="558" y="274" fill="#14532d">Git server</text>
+    <rect x="722" y="344" width="104" height="50" rx="10" fill="#dcebfa"/><text x="774" y="374" fill="#0b2347">staging</text>
+    <rect x="836" y="344" width="108" height="50" rx="10" fill="#0b2347"/><text x="890" y="374" fill="#fff">production</text>
+  </g>
+  <g font-size="13.5" fill="#42546c">
+    <text x="118" y="230" fill="#c3d1e4">your computer</text><text x="118" y="120">builds the image</text><text x="333" y="120">orders:1.1.0</text>
+    <text x="558" y="154" fill="#dcebfa">Warehouse, Freight,</text><text x="558" y="172" fill="#dcebfa">Stages, tests</text>
+    <text x="836" y="154" fill="#7a2a0d">deploys what Git says</text><text x="558" y="298" fill="#14532d">which version runs where</text>
+    <text x="333" y="156">Kargo looks for</text><text x="333" y="173">new images here</text><text x="572" y="220" text-anchor="start">commits the tag</text><text x="697" y="128">sync</text><text x="700" y="262">reads</text>
+  </g>
+</svg>

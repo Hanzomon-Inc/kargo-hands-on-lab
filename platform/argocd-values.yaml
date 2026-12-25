@@ -1,0 +1,14 @@
+# For a laptop only: plain HTTP and a fixed password.
+configs:
+  params:
+    server.insecure: true
+server:
+  service:
+    type: NodePort
+    nodePortHttp: 31080
+dex:
+  enabled: false
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 1

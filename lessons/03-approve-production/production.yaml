@@ -1,0 +1,70 @@
+# Production changes now arrive as a pull request that a person merges.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: production
+  namespace: shop
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: orders
+      sources:
+        stages: [staging]
+        # A version must have been in staging this long. Use hours in real life.
+        requiredSoakTime: 1m
+  promotionTemplate:
+    spec:
+      vars:
+        - name: repo
+          value: http://gitea.git.svc.cluster.local:3000/lab/gitops.git
+        - name: image
+          value: registry.local:5000/orders
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.repo }}
+            checkout:
+              - branch: main
+                path: ./src
+        - uses: kustomize-set-image
+          as: update
+          config:
+            path: ./src/orders/overlays/production
+            images:
+              - image: ${{ vars.image }}
+                tag: ${{ imageFrom(vars.image).Tag }}
+        - uses: git-commit
+          as: commit
+          config:
+            path: ./src
+            message: "production: orders ${{ imageFrom(vars.image).Tag }}"
+        - uses: git-push
+          as: push
+          config:
+            path: ./src
+            generateTargetBranch: true
+        - uses: git-open-pr
+          as: open-pr
+          config:
+            repoURL: ${{ vars.repo }}
+            provider: gitea
+            sourceBranch: ${{ outputs.push.branch }}
+            targetBranch: main
+            title: "Release orders ${{ imageFrom(vars.image).Tag }} to production"
+        - uses: git-wait-for-pr
+          as: wait
+          retry:
+            timeout: 48h
+          config:
+            repoURL: ${{ vars.repo }}
+            provider: gitea
+            prNumber: ${{ outputs['open-pr'].pr.id }}
+            pollInterval: 10s
+        - uses: argocd-update
+          config:
+            apps:
+              - name: orders-production
+                sources:
+                  - repoURL: ${{ vars.repo }}
+                    desiredRevision: ${{ outputs.wait.commit }}

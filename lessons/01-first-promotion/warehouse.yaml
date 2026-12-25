@@ -1,0 +1,14 @@
+# Looks for new images of the orders service.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: orders
+  namespace: shop
+spec:
+  interval: 15s
+  subscriptions:
+    - image:
+        repoURL: registry.local:5000/orders
+        constraint: ^1.0.0
+        insecureSkipTLSVerify: true # only for the self-signed certificate in this lab
+        discoveryLimit: 10

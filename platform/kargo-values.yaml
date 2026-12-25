@@ -1,0 +1,16 @@
+# For a laptop only: plain HTTP and a fixed password.
+api:
+  host: localhost:31081
+  tls:
+    enabled: false
+  service:
+    type: NodePort
+    nodePort: 31081
+controller:
+  # The lab's Git server has no HTTPS. Keep this off everywhere else, or
+  # passwords for Git travel over the network unencrypted.
+  allowCredentialsOverHTTP: true
+  reconcilers:
+    warehouses:
+      # Kargo ignores a Warehouse interval below this limit. The default is 5m.
+      minReconciliationInterval: 10s

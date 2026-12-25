@@ -1,0 +1,5 @@
+# Kargo creates a namespace with the same name for the Project.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: shop

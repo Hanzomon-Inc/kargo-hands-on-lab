@@ -1,0 +1,42 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: orders-staging
+  namespace: argocd
+  annotations:
+    # Only this Kargo Stage may update the application.
+    kargo.akuity.io/authorized-stage: shop:staging
+spec:
+  project: default
+  source:
+    repoURL: http://gitea.git.svc.cluster.local:3000/lab/gitops.git
+    targetRevision: main
+    path: orders/overlays/staging
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-staging
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: orders-production
+  namespace: argocd
+  annotations:
+    # Only this Kargo Stage may update the application.
+    kargo.akuity.io/authorized-stage: shop:production
+spec:
+  project: default
+  source:
+    repoURL: http://gitea.git.svc.cluster.local:3000/lab/gitops.git
+    targetRevision: main
+    path: orders/overlays/production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shop-production
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

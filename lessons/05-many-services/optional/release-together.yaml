@@ -1,0 +1,20 @@
+# For two services that must move as one release: a single Warehouse, and
+# Freight only when both images carry the same version.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: shop-release
+  namespace: shop
+spec:
+  interval: 15s
+  subscriptions:
+    - image:
+        repoURL: registry.local:5000/orders
+        constraint: ^1.0.0
+        insecureSkipTLSVerify: true # only for the self-signed certificate in this lab
+    - image:
+        repoURL: registry.local:5000/catalog
+        constraint: ^1.0.0
+        insecureSkipTLSVerify: true # only for the self-signed certificate in this lab
+  freightCreationCriteria:
+    expression: imageFrom('registry.local:5000/orders').Tag == imageFrom('registry.local:5000/catalog').Tag
