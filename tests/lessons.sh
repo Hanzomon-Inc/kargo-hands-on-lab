@@ -15,6 +15,7 @@ eventually() { # seconds, description, command...
       echo "FAILED: $what" >&2
       kubectl -n shop get stages,promotions,freight,analysisruns >&2 || true
       kubectl -n shop get promotions -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.phase}{" "}{.status.message}{"\n"}{end}' >&2 || true
+      for pod in $(kubectl -n shop get pods -o name | tail -3); do kubectl -n shop logs "$pod" >&2 || true; done
       exit 1
     fi
     sleep 2

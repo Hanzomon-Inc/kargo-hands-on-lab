@@ -25,10 +25,12 @@ spec:
                     args:
                       - |
                         url="http://{{ args.service }}.shop-{{ args.environment }}.svc.cluster.local"
+                        seen=0
                         for i in $(seq 30); do
                           running=$(wget -qO- -T 5 "$url/version" || true)
-                          [ "$running" = "{{ args.version }}" ] && break
+                          if [ "$running" = "{{ args.version }}" ]; then seen=$((seen + 1)); else seen=0; fi
+                          [ "$seen" -ge 5 ] && break
                           sleep 2
                         done
-                        [ "$running" = "{{ args.version }}" ]
+                        [ "$seen" -ge 5 ]
                         wget -qO- -T 5 "$url/{{ args.service }}" | grep '"{{ args.service }}"'

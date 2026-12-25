@@ -23,13 +23,15 @@ spec:
                     command: [sh, -ec]
                     args:
                       - |
-                        # Wait for the new version. Without this, the old Pod can
-                        # answer during the rollout and a broken release passes.
+                        # During an update, the old and the new Pod can both answer.
+                        # Go on only after five answers in a row from the new version.
+                        seen=0
                         for i in $(seq 30); do
                           running=$(wget -qO- -T 5 "{{ args.url }}/version" || true)
-                          [ "$running" = "{{ args.version }}" ] && break
+                          if [ "$running" = "{{ args.version }}" ]; then seen=$((seen + 1)); else seen=0; fi
+                          [ "$seen" -ge 5 ] && break
                           sleep 2
                         done
                         echo "expected {{ args.version }}, running $running"
-                        [ "$running" = "{{ args.version }}" ]
+                        [ "$seen" -ge 5 ]
                         wget -qO- -T 5 "{{ args.url }}/orders" | grep '"orders"'

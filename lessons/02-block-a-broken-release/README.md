@@ -19,6 +19,6 @@ Read the output of the last test:
 kubectl -n shop logs "$(kubectl -n shop get pods --sort-by=.metadata.creationTimestamp -o name | tail -1)"
 ```
 
-Look at the loop in `smoke-test.yaml`. It waits until the new version answers. Without it, the old Pod can answer during the update and the broken version passes.
+Look at the loop in `smoke-test.yaml`. It goes on only after the new version has answered five times in a row. During an update, the old Pod can still answer some requests. A test that reaches the wrong Pod can pass a broken version, or fail a good one.
 
 Full explanation: https://naos.tech/insights/kargo-verification-tests
